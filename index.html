@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Sistem Jadwal Imam + Warna & PDF</title>
+
+<script src="https://unpkg.com/mammoth/mammoth.browser.min.js"></script>
+
+<!-- PDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+
+<style>
+body {
+    font-family: Arial;
+    background: #f4f6f8;
+    padding: 20px;
+}
+.box {
+    background: white;
+    max-width: 600px;
+    margin: auto;
+    padding: 15px;
+    border-radius: 8px;
+}
+input, button {
+    width: 100%;
+    padding: 8px;
+    margin-top: 8px;
+}
+.checkbox {
+    margin-top: 10px;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+}
+th, td {
+    border: 1px solid #ccc;
+    padding: 6px;
+    text-align: center;
+}
+th {
+    background: #333;
+    color: white;
+}
+.subuh {
+    background-color: #d1e7dd;
+}
+.maghrib {
+    background-color: #cff4fc;
+}
+.judul {
+    text-align: center;
+    font-weight: bold;
+    margin-top: 20px;
+}
+#btnPdf {
+    background: #dc3545;
+    color: white;
+}
+.legend {
+    margin-top: 10px;
+    font-size: 14px;
+}
+.legend span {
+    padding: 4px 10px;
+    margin-right: 10px;
+    border-radius: 4px;
+    display: inline-block;
+}
+</style>
+</head>
+<body>
+
+<h2 align="center">Sistem Jadwal Imam</h2>
+
+<div class="box">
+
+    <label>Upload File Word (.docx)</label>
+    <input type="file" id="fileInput" accept=".docx">
+
+    <label>Tanggal Mulai</label>
+    <input type="date" id="startDate">
+
+    <label>Tanggal Selesai</label>
+    <input type="date" id="endDate">
+
+    <label>Pilih Jadwal</label>
+    <div class="checkbox">
+        <input type="checkbox" id="subuh" checked> Imam Subuh<br>
+        <input type="checkbox" id="maghrib" checked> Imam Maghrib
+    </div>
+
+    <button onclick="buatJadwal()">Buat Jadwal</button>
+    <button id="btnPdf" onclick="cetakPDF()" disabled>Cetak PDF</button>
+
+</div>
+
+<div class="legend" align="center">
+    <span style="background:#d1e7dd">Subuh</span>
+    <span style="background:#cff4fc">Maghrib</span>
+</div>
+
+<div id="output"></div>
+
+<script>
+let daftarImam = [];
+let dataPDF = [];
+
+document.getElementById("fileInput").addEventListener("change", e => {
+    const reader = new FileReader();
+    reader.onload = () => {
+        mammoth.extractRawText({ arrayBuffer: reader.result })
+        .then(res => {
+            daftarImam = res.value
+                .split(/\r?\n/)
+                .map(n => n.trim())
+                .filter(n => n);
+        });
+    };
+    reader.readAsArrayBuffer(e.target.files[0]);
+});
+
+function buatJadwal() {
+    const start = new Date(startDate.value);
+    const end = new Date(endDate.value);
+
+    if (!daftarImam.length || isNaN(start) || isNaN(end)) {
+        alert("Lengkapi semua input!");
+        return;
+    }
+
+    if (start > end) {
+        alert("Tanggal mulai tidak boleh lebih besar!");
+        return;
+    }
+
+    const tugas = [];
+    if (subuh.checked) tugas.push("Imam Subuh");
+    if (maghrib.checked) tugas.push("Imam Maghrib");
+
+    if (!tugas.length) {
+        alert("Pilih minimal satu jadwal!");
+        return;
+    }
+
+    dataPDF = [];
+    let indexImam = 0;
+    let html = `
+    <div class="judul">
+        Jadwal Imam<br>
+        ${start.toLocaleDateString("id-ID")} s/d ${end.toLocaleDateString("id-ID")}
+    </div>
+    <table>
+        <tr>
+            <th>Tanggal</th>
+            <th>Jadwal</th>
+            <th>Nama Imam</th>
+        </tr>`;
+
+    let current = new Date(start);
+
+    while (current <= end) {
+        tugas.forEach(t => {
+            const imam = daftarImam[indexImam % daftarImam.length];
+            indexImam++;
+
+            const kelas = t.includes("Subuh") ? "subuh" : "maghrib";
+
+            dataPDF.push({
+                tanggal: current.toLocaleDateString("id-ID"),
+                jadwal: t,
+                nama: imam,
+                warna: kelas
+            });
+
+            html += `
+            <tr class="${kelas}">
+                <td>${current.toLocaleDateString("id-ID")}</td>
+                <td>${t}</td>
+                <td>${imam}</td>
+            </tr>`;
+        });
+        current.setDate(current.getDate() + 1);
+    }
+
+    html += "</table>";
+    output.innerHTML = html;
+    btnPdf.disabled = false;
+}
+
+function cetakPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    doc.setFontSize(12);
+    doc.text("JADWAL IMAM", 105, 15, { align: "center" });
+
+    doc.autoTable({
+        head: [["Tanggal", "Jadwal", "Nama Imam"]],
+        body: dataPDF.map(d => [d.tanggal, d.jadwal, d.nama]),
+        startY: 22,
+        styles: { fontSize: 9 },
+        didParseCell: function (data) {
+            if (data.section === 'body') {
+                const row = data.row.index;
+                if (dataPDF[row].warna === 'subuh') {
+                    data.cell.styles.fillColor = [209, 231, 221];
+                } else {
+                    data.cell.styles.fillColor = [207, 244, 252];
+                }
+            }
+        }
+    });
+
+    doc.save("jadwal-imam.pdf");
+}
+</script>
+
+</body>
+</html>
